@@ -1,0 +1,3 @@
+# Extra packages for the real-browser end-to-end run (e2e/run_e2e.py). Installed by verify-windows.ps1.
+# Selenium 4.6+ ships Selenium Manager, which downloads a matching geckodriver automatically.
+selenium>=4.20,<5

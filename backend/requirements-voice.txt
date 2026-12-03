@@ -1,0 +1,6 @@
+# Optional: local, offline speech-to-text (Whisper ONNX via sherpa-onnx). Install with:
+#   pip install -r requirements-voice.txt
+# then fetch models + Piper:  python scripts/install_local_voice.py
+# Pinned to the versions the release was tested with.
+sherpa-onnx==2.0.3
+numpy==2.5.5

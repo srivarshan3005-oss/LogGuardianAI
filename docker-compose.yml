@@ -1,0 +1,162 @@
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      - POSTGRES_DB=logguardian
+    # Deliberately NOT publishing 5432 to the host here (unlike
+    # docker-compose.dev.yml, where a developer connecting a local DB
+    # client is a reasonable trade-off): this is the production compose
+    # file, and a host-published port on a machine with any public network
+    # interface exposes PostgreSQL to the internet, protected only by
+    # POSTGRES_PASSWORD. backend reaches it over the internal compose
+    # network at the `postgres` service name/5432 — no host port needed.
+    volumes:
+      - logguardian_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Publish Redis only to this computer for Windows-hosted tests.
+    # It is not exposed to other network interfaces.
+    ports:
+      - "127.0.0.1:6379:6379"
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?Set REDIS_PASSWORD}"]
+    volumes:
+      - logguardian_redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", 'redis-cli -a "$$REDIS_PASSWORD" ping | grep -q PONG']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+
+  backend:
+    build: ./backend
+    volumes:
+      - logguardian_uploads:/app/data/uploads
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health/ready"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    environment:
+      # Engages the insecure-default-secret rejection guard in
+      # app/main.py's lifespan — without this, that guard silently never
+      # fires (it only raises when environment == "production"), so a
+      # deployment using this file while leaving JWT_SECRET/
+      # AI_KEY_ENCRYPTION_SECRET unset would boot successfully on the
+      # documented-insecure dev defaults with no warning at all.
+      - ENVIRONMENT=production
+      - DATABASE_URL=postgresql+psycopg2://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/logguardian
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the deployment environment}
+      - AI_KEY_ENCRYPTION_SECRET=${AI_KEY_ENCRYPTION_SECRET:?Set AI_KEY_ENCRYPTION_SECRET in the deployment environment}
+      - INITIAL_ADMIN_USERNAME=${INITIAL_ADMIN_USERNAME:-admin}
+      - INITIAL_ADMIN_PASSWORD=${INITIAL_ADMIN_PASSWORD:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-claude-sonnet-5}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-5}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
+      - GOOGLE_MODEL=${GOOGLE_MODEL:-gemini-2.5-pro}
+      - ALLOW_EXTERNAL_AI_DEFAULT=${ALLOW_EXTERNAL_AI_DEFAULT:-true}
+      - RATE_LIMIT_ENABLED=${RATE_LIMIT_ENABLED:-true}
+      - RATE_LIMIT_STORAGE_URL=${RATE_LIMIT_STORAGE_URL:?Set RATE_LIMIT_STORAGE_URL to shared Redis}
+      - WORKFLOW_SCHEDULER_ENABLED=false
+      - INFRASTRUCTURE_SYNC_ENABLED=false
+      - CORS_ORIGINS=${CORS_ORIGINS:?Set CORS_ORIGINS as a JSON array of trusted HTTPS origins}
+      # Universal chat. OLLAMA_BASE_URL defaults to the optional `ollama`
+      # service below (enable with: docker compose --profile local-ai up).
+      # File uploads (Milestone 2): stored on the named volume below.
+      - UPLOAD_DIR=/app/data/uploads
+      - UPLOAD_MAX_BYTES=${UPLOAD_MAX_BYTES:-20971520}
+      - OLLAMA_ENABLED=${OLLAMA_ENABLED:-false}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://ollama:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.2}
+      - OPENAI_COMPATIBLE_BASE_URL=${OPENAI_COMPATIBLE_BASE_URL:-}
+      - OPENAI_COMPATIBLE_API_KEY=${OPENAI_COMPATIBLE_API_KEY:-}
+      - OPENAI_COMPATIBLE_MODEL=${OPENAI_COMPATIBLE_MODEL:-}
+      - OPENAI_COMPATIBLE_IS_LOCAL=${OPENAI_COMPATIBLE_IS_LOCAL:-false}
+
+  # Durable workflow queue consumer. WorkflowRun rows are committed by the
+  # API before execution; this separately supervised worker claims them with
+  # PostgreSQL SKIP LOCKED so API/browser restarts do not discard queued work.
+  worker:
+    build: ./backend
+    command: ["python", "-m", "app.worker", "--poll-seconds", "2"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - logguardian_uploads:/app/data/uploads
+    environment:
+      - ENVIRONMENT=production
+      - DATABASE_URL=postgresql+psycopg2://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/logguardian
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET in the deployment environment}
+      - AI_KEY_ENCRYPTION_SECRET=${AI_KEY_ENCRYPTION_SECRET:?Set AI_KEY_ENCRYPTION_SECRET in the deployment environment}
+      - RATE_LIMIT_STORAGE_URL=${RATE_LIMIT_STORAGE_URL:?Set RATE_LIMIT_STORAGE_URL to shared Redis}
+      - UPLOAD_DIR=/app/data/uploads
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GOOGLE_API_KEY=${GOOGLE_API_KEY:-}
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - ALLOW_EXTERNAL_AI_DEFAULT=${ALLOW_EXTERNAL_AI_DEFAULT:-true}
+      - OLLAMA_ENABLED=${OLLAMA_ENABLED:-false}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://ollama:11434}
+
+  # Optional free local models. NOT started by default:
+  #   docker compose --profile local-ai up -d
+  #   docker compose exec ollama ollama pull llama3.2
+  # then set OLLAMA_ENABLED=true. CPU-only unless you add GPU settings;
+  # model size dictates RAM needs. Not exercised in this repo's CI/sandbox.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["local-ai"]
+    restart: unless-stopped
+    volumes:
+      - ollama_models:/root/.ollama
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000/api}
+    restart: unless-stopped
+    ports:
+      - "3000:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  logguardian_pgdata:
+  logguardian_uploads:
+  logguardian_redis:
+  ollama_models:

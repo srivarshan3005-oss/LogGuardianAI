@@ -1,0 +1,2 @@
+# Privacy and retention
+Configure and document retention for conversations, uploads, task records, audit events, backups, logs and caches. Exports/deletion must be scoped to the authenticated user/organization and reviewed for related copies. Backup copies may persist until retention expiry; do not claim immediate complete erasure while backups contain data. Feedback is not training data by default. Review consent and external AI provider data terms before enabling providers. The complete lifecycle controls requested in M10 require additional verification.

@@ -1,0 +1,53 @@
+{
+  "schema_version": 2,
+  "id": "example-agent-tool",
+  "name": "Example Agent Tool",
+  "version": "0.1.0",
+  "publisher": {
+    "id": "example-publisher",
+    "name": "Example Publisher"
+  },
+  "description": "Illustrative developer template. Must be reviewed, signed and trusted before installation.",
+  "execution": {
+    "mode": "declarative"
+  },
+  "capabilities": [
+    "tool_provider"
+  ],
+  "permissions": [],
+  "compatibility": {
+    "platform_api": "v1"
+  },
+  "tools": [
+    {
+      "name": "summarize_incident",
+      "description": "Return a bounded summary for a supplied incident reference.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "incident_id": {
+            "type": "string",
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "incident_id"
+        ]
+      },
+      "requires_approval": true,
+      "permissions": [],
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "summary"
+        ]
+      }
+    }
+  ]
+}

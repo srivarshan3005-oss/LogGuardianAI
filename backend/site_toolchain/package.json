@@ -1,0 +1,15 @@
+{
+  "name": "logguardian-site-toolchain",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pinned build toolchain used by the LogGuardianAI Website Builder (Vite + React). Installed with --ignore-scripts.",
+  "type": "module",
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "6.3.0",
+    "vite": "8.4.0"
+  }
+}

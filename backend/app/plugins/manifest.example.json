@@ -1,0 +1,10 @@
+{
+  "id": "sample-log-reader",
+  "name": "Sample Log Reader",
+  "version": "1.0.0",
+  "publisher": "Local developer",
+  "execution": "declarative",
+  "capabilities": ["read_logs"],
+  "permissions": ["read logs in current organization"],
+  "api_compatibility": "v1"
+}

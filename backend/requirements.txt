@@ -1,0 +1,54 @@
+fastapi==0.140.0
+uvicorn[standard]==0.51.0
+sqlalchemy==2.0.51
+pydantic==2.13.4
+pydantic-settings==2.14.2
+httpx==0.28.1
+PyJWT==2.15.0
+passlib[bcrypt]==1.7.4
+bcrypt==4.0.1
+python-multipart==0.0.32
+
+# --- Phase 1: PostgreSQL, migrations, rate limiting, multi-provider AI ---
+psycopg2-binary==2.9.12
+alembic==1.18.5
+slowapi==0.1.10
+# openai/google-genai are not called via their SDKs (the adapters use direct
+# REST calls via httpx — see docs/ARCHITECTURE_AI_LAYER.md) but are listed
+# here since they were part of the approved provider-support requirement and
+# may be adopted directly by a future adapter revision.
+openai==2.52.0
+google-genai==2.16.0
+
+# --- Real System Health metrics (replaces the old random.uniform() mock) ---
+psutil==7.2.2
+
+# --- Phase 5: Infrastructure Intelligence (Docker/Kubernetes collectors) ---
+# Both are optional at runtime (collectors catch ImportError -> "unavailable"
+# status) but are real dependencies of a working Docker/Kubernetes connection.
+docker==7.2.0
+kubernetes==36.0.3
+
+# --- Milestone 2: file & document intelligence (all free / open source) ---
+# Parsing runs in an isolated worker process (see docs/FILE_INTELLIGENCE.md).
+pypdf==7.2.0            # BSD-3-Clause (>=6.21.4 fixes 6 advisories present in 6.17.0)
+python-docx==1.2.0       # MIT
+openpyxl==3.1.5          # MIT
+python-pptx==1.0.2       # MIT
+defusedxml==0.7.1        # PSF
+Pillow==13.0.0          # MIT-CMU
+
+
+# Milestone 6: scanned documents, image OCR and PDF table extraction (open source)
+PyMuPDF==1.26.7       # AGPL-3.0; local PDF rasterization for OCR
+pytesseract==0.3.13  # Apache-2.0 wrapper; Tesseract OCR binary must be installed separately
+pdfplumber==0.11.9   # MIT; PDF table/layout extraction
+
+# Milestone 7: server-side PDF file generation (MIT; no external service)
+reportlab==4.4.9
+
+# Shared Redis storage for distributed rate limiting and coordination
+redis==6.4.0
+
+# --- Plugin security foundation: Ed25519 package signing/verification ---
+cryptography==50.0.2     # Apache-2.0 OR BSD-3-Clause (tested with this version; pip-audit not run)

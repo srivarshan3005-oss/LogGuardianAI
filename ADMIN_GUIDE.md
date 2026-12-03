@@ -1,0 +1,2 @@
+# Administration
+Use authenticated server-side RBAC for administrative operations. Bootstrap the first administrator using documented deployment steps; then manage users/roles through available admin endpoints and UI. Confirm organization-scoped access, review audit/security events, monitor task queues and storage, and maintain provider settings. This guide describes existing controls; it does not certify every requested M10 admin workflow as implemented.

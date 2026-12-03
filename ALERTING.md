@@ -1,0 +1,2 @@
+# Alerting
+Milestone 10 verifier does not claim a complete alert-delivery product. Recommended external checks: liveness/readiness failures, sustained HTTP 5xx/latency, container restart loops, PostgreSQL/Redis unavailability, disk usage, backup job failures, and worker task backlog. Alert routing must be configured and tested by an administrator. Use generic messages and never include secrets, tokens, full log payloads, or personal data. Keep acknowledgement/incident history in an approved system until native alert lifecycle functionality is verified.

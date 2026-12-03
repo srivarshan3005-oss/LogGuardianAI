@@ -1,0 +1,271 @@
+LogGuardianAI plugin runtime - isolation evidence
+collected: 2026-11-28 00:30:35 UTC   host: Linux vm 6.18.44-fc-v880 #1 SMP PREEMPT_DYNAMIC @0 x86_64
+running as uid=0
+
+==================== 1. USER NAMESPACE
+
+### user ns as root
+$ unshare --user --map-root-user sh -c 'id; cat /proc/self/uid_map'
+uid=0(root) gid=0(root) groups=0(root)
+         0          0          1
+[exit=0]
+
+### user ns as UNPRIVILEGED uid 12345
+$ setpriv --reuid 12345 --regid 12345 --clear-groups sh -c 'id -u; unshare --user --map-root-user sh -c "id -u; cat /proc/self/uid_map"'
+12345
+0
+         0      12345          1
+[exit=0]
+
+==================== 2. PID NAMESPACE
+
+### pid ns
+$ unshare --pid --fork --mount-proc sh -c 'echo inside-pid=$$; ls /proc | grep -E "^[0-9]+$" | tr "\n" " "'
+inside-pid=1
+1 2 3 4 
+[exit=0]
+
+==================== 3. MOUNT NAMESPACE
+
+### mount ns: mount inside
+$ unshare --mount sh -c 'mount -t tmpfs -o size=1m none /mnt && grep " /mnt " /proc/self/mountinfo | head -1'
+79 51 0:44 / /mnt rw,relatime - tmpfs none rw,size=1024k
+[exit=0]
+
+### mount ns: same mount visible on host? (exit 1 / count 0 = invisible = correct)
+$ grep -c ' /mnt ' /proc/self/mountinfo
+0
+[exit=1]
+
+==================== 4. NETWORK NAMESPACE
+
+### host interfaces
+$ cat /proc/net/dev | tail -n +3 | awk '{print $1}' | tr '\n' ' '
+lo: ifb0: ifb1: eth0: 
+[exit=0]
+
+### netns interfaces
+$ unshare --net cat /proc/net/dev | tail -n +3 | awk '{print $1}' | tr '\n' ' '
+lo: 
+[exit=0]
+
+### netns outbound connect
+$ unshare --net python3 /tmp/lgevidence-ieijr_68/netprobe.py
+connect: [Errno 101] Network is unreachable
+[exit=0]
+
+### NOTE: /sys is not namespaced - why the sandbox mounts no /sys
+$ unshare --net sh -c 'ls /sys/class/net | tr "\n" " "'
+eth0 ifb0 ifb1 lo 
+[exit=0]
+
+==================== 5. SECCOMP
+
+### kernel status
+$ grep -E 'Seccomp|NoNewPrivs' /proc/self/status; uname -m
+NoNewPrivs:	0
+Seccomp:	0
+Seccomp_filters:	0
+x86_64
+[exit=0]
+
+### install a filter denying socket() in a child process
+$ python3 /tmp/lgevidence-ieijr_68/seccomp_probe.py
+Seccomp before: ['Seccomp:\t0']
+prctl NO_NEW_PRIVS: 0
+prctl SET_SECCOMP : 0 errno 0
+Seccomp after : ['Seccomp:\t2']
+socket(): [Errno 1] Operation not permitted
+getpid() still works: True
+[exit=0]
+
+==================== 6. APPARMOR / SELINUX
+
+### LSM probes
+$ cat /sys/module/apparmor/parameters/enabled 2>&1; ls /sys/kernel/security 2>&1; cat /sys/kernel/security/lsm 2>&1; cat /proc/self/attr/current 2>&1; which getenforce aa-status sestatus 2>&1; ls /sys/fs/selinux 2>&1 | head -2; cat /proc/cmdline
+cat: /sys/module/apparmor/parameters/enabled: No such file or directory
+cat: /sys/kernel/security/lsm: No such file or directory
+cat: /proc/self/attr/current: Invalid argument
+ls: cannot access '/sys/fs/selinux': No such file or directory
+mitigations=auto,no_guest_host,no_guest_guest console=ttyS0 quiet reboot=k panic=1 nomodule random.trust_cpu=1 swiotlb=noforce psi=1 nvproxy.enable=1 page_reporting.page_reporting_order=11 deferred_init=lazy ipv6.disable=1 dhash_entries=131072 ihash_entries=65536 rdinit=/process_api -- --firecracker-init --addr 0.0.0.0:2024 --max-ws-buffer-size 32768 --block-local-connections --log-vsock-port 5002 --control-vsock-port 5001 --listen-vsock-port 2024 --tcp-readiness-only
+[exit=0]
+
+==================== 7. CGROUPS
+
+### cgroup layout
+$ stat -fc '%T' /sys/fs/cgroup; cat /proc/self/cgroup; mount | grep -E '^cgroup|cgroup2'
+tmpfs
+9:name=systemd:/
+8:pids:/process_api
+7:blkio:/
+6:freezer:/
+5:devices:/
+4:memory:/process_api/fcc41b63391d05ae447e665952d49a4b
+3:cpuset:/
+2:cpuacct:/
+1:cpu:/
+0::/
+cgroup on /sys/fs/cgroup/cpu type cgroup (rw,relatime,cpu)
+cgroup on /sys/fs/cgroup/cpuacct type cgroup (rw,relatime,cpuacct)
+cgroup on /sys/fs/cgroup/cpuset type cgroup (rw,relatime,cpuset)
+cgroup on /sys/fs/cgroup/memory type cgroup (rw,relatime,memory)
+cgroup on /sys/fs/cgroup/devices type cgroup (rw,relatime,devices)
+cgroup on /sys/fs/cgroup/freezer type cgroup (rw,relatime,freezer)
+cgroup on /sys/fs/cgroup/blkio type cgroup (rw,relatime,blkio)
+cgroup on /sys/fs/cgroup/pids type cgroup (rw,relatime,pids)
+cgroup on /sys/fs/cgroup/systemd type cgroup (rw,relatime,name=systemd)
+cgroup2 on /sys/fs/cgroup/unified type cgroup2 (rw,relatime)
+[exit=0]
+
+### cgroup v2 controllers (unified mount)
+$ ls /sys/fs/cgroup/unified | head -5; echo 'controllers:'; cat /sys/fs/cgroup/unified/cgroup.controllers 2>&1; echo 'subtree_control:'; cat /sys/fs/cgroup/unified/cgroup.subtree_control 2>&1
+cgroup.controllers
+cgroup.max.depth
+cgroup.max.descendants
+cgroup.pressure
+cgroup.procs
+controllers:
+hugetlb
+subtree_control:
+[exit=0]
+
+### cgroup v1 memory limit write test
+$ mkdir /sys/fs/cgroup/memory/lgprobe && echo 67108864 > /sys/fs/cgroup/memory/lgprobe/memory.limit_in_bytes && cat /sys/fs/cgroup/memory/lgprobe/memory.limit_in_bytes; rmdir /sys/fs/cgroup/memory/lgprobe
+67108864
+[exit=0]
+
+==================== 8. DOCKER / PODMAN / OTHER RUNTIMES
+
+### runtimes present?
+$ which docker podman nerdctl runsc crun runc bwrap nsjail firejail lxc systemd-run; echo "which-exit=$?"; ls -l /var/run/docker.sock /run/podman 2>&1 | head -3
+/usr/bin/systemd-run
+which-exit=1
+ls: cannot access '/var/run/docker.sock': No such file or directory
+ls: cannot access '/run/podman': No such file or directory
+[exit=0]
+
+==================== 9. READ-ONLY FILESYSTEM ISOLATION
+
+### ro bind mount of /usr inside a mount namespace
+$ unshare --mount sh /tmp/lgevidence-ieijr_68/ro_probe.sh
+79 51 254:0 /usr /mnt ro,nosuid,nodev,relatime - ext4 /dev/vda rw,discard,no_prefetch_block_bitmaps,resv_strict,resuid=65534,resgid=65534
+touch: cannot touch '/mnt/x': Read-only file system
+write to ro bind: refused
+[exit=0]
+
+==================== 10. NON-ROOT EXECUTION
+
+### unprivileged identity, caps, writes
+$ setpriv --reuid 12345 --regid 12345 --clear-groups sh -c 'id; grep -E "^Cap(Eff|Prm|Bnd)" /proc/self/status; touch /usr/x 2>&1; cat /etc/shadow 2>&1 | head -1'
+uid=12345 gid=12345 groups=12345
+CapPrm:	0000000000000000
+CapEff:	0000000000000000
+CapBnd:	000001fffeffffff
+touch: cannot touch '/usr/x': Permission denied
+cat: /etc/shadow: Permission denied
+[exit=0]
+
+### unprivileged user + user/mount/pid/net/ipc/uts namespaces + tmpfs mount
+$ setpriv --reuid 12345 --regid 12345 --clear-groups unshare --user --map-root-user --mount --pid --net --ipc --uts --fork sh -c 'id -u; mount -t tmpfs -o size=1m none /mnt && echo tmpfs-in-userns-OK; grep -E "^Cap(Eff|Bnd)" /proc/self/status'
+0
+tmpfs-in-userns-OK
+CapEff:	000001ffffffffff
+CapBnd:	000001ffffffffff
+[exit=0]
+
+==================== 11. TRIVIAL PLUGIN THROUGH THE REAL BOUNDARY
+
+### for contrast: the same kind of listing run DIRECTLY on the host (benign, read-only)
+$ python3 -I /tmp/lgevidence-ieijr_68/host_direct.py
+{"uid": 0, "pid": 1320, "root_listing": ["bin", "bin.usr-is-merged", "boot", "container_info.json", "dev", "etc", "home", "lib", "lib.usr-is-merged", "lib64", "lost+found", "media", "mnt", "old_root", "opt", "proc", "root", "run", "sbin", "sbin.usr-is-merged", "srv", "sys", "tmp", "usr", "var"], "env_key_count": 31, "can_see_etc_passwd": true, "can_see_proc": true}
+[exit=0]
+
+### trivial plugin via LinuxNamespaceBackend, running as ROOT (mode=root)
+$ PYTHONDONTWRITEBYTECODE=1 python3 /tmp/lgevidence-ieijr_68/smoke.py /tmp/lgevidence-ieijr_68/root-scratch
+{
+ "ok": true,
+ "exit_reason": "completed",
+ "launcher_returncode": 0,
+ "isolation_mode": "root",
+ "namespace_init_host_pid": 1323,
+ "cleanup_ok": true,
+ "output": {
+  "hello": "world",
+  "uid": 3000000,
+  "pid_inside": 2,
+  "root_listing": [
+   "bin",
+   "dev",
+   "lib",
+   "lib64",
+   "plugin",
+   "rt",
+   "sbin",
+   "usr",
+   "work"
+  ],
+  "env_keys": [
+   "HOME",
+   "LANG",
+   "PATH",
+   "PYTHONDONTWRITEBYTECODE",
+   "PYTHONHASHSEED",
+   "TMPDIR"
+  ],
+  "can_see_etc_passwd": false,
+  "can_see_proc": false
+ }
+}
+namespace init still alive on host after run: False
+[exit=0]
+
+### trivial plugin via LinuxNamespaceBackend, running as UNPRIVILEGED uid 12345 (mode=userns)
+$ setpriv --reuid 12345 --regid 12345 --clear-groups env PYTHONDONTWRITEBYTECODE=1 python3 /tmp/lgevidence-ieijr_68/smoke.py /tmp/lgevidence-ieijr_68/unpriv-scratch
+{
+ "ok": true,
+ "exit_reason": "completed",
+ "launcher_returncode": 0,
+ "isolation_mode": "userns",
+ "namespace_init_host_pid": 1327,
+ "cleanup_ok": true,
+ "output": {
+  "hello": "world",
+  "uid": 0,
+  "pid_inside": 2,
+  "root_listing": [
+   "bin",
+   "dev",
+   "lib",
+   "lib64",
+   "plugin",
+   "rt",
+   "sbin",
+   "usr",
+   "work"
+  ],
+  "env_keys": [
+   "HOME",
+   "LANG",
+   "PATH",
+   "PYTHONDONTWRITEBYTECODE",
+   "PYTHONHASHSEED",
+   "TMPDIR"
+  ],
+  "can_see_etc_passwd": false,
+  "can_see_proc": false
+ }
+}
+namespace init still alive on host after run: False
+[exit=0]
+
+==================== 12. ISOLATION SELF-TEST GATE (54 checks over two runs)
+
+### gate as root
+$ PYTHONDONTWRITEBYTECODE=1 python3 /tmp/lgevidence-ieijr_68/proberun.py /tmp/lgevidence-ieijr_68/root-scratch
+{"backend": "linux-namespaces", "available": true, "isolation_verified": true, "mode": "root", "failed": [], "reason": "", "checked_at": 1795825836.6531277, "duration_ms": 317, "checks_passed": 54, "checks_total": 54}
+[exit=0]
+
+### gate as unprivileged
+$ setpriv --reuid 12345 --regid 12345 --clear-groups env PYTHONDONTWRITEBYTECODE=1 python3 /tmp/lgevidence-ieijr_68/proberun.py /tmp/lgevidence-ieijr_68/unpriv-scratch
+{"backend": "linux-namespaces", "available": true, "isolation_verified": true, "mode": "userns", "failed": [], "reason": "", "checked_at": 1795825837.039713, "duration_ms": 316, "checks_passed": 54, "checks_total": 54}
+[exit=0]

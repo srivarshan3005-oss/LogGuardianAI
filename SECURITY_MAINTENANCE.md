@@ -1,0 +1,2 @@
+# Security maintenance
+Run dependency checks in CI/staging: `pip-audit -r backend/requirements.txt`, `npm audit --audit-level=high`, secret scanning, container scanning, and review of configuration/auth/file-processing changes. Scan results are snapshots; audit databases may be stale offline. Do not auto-install fixes into production. Pin and review upgrades, test regressions, and deploy with a backup. Report affected package, advisory, severity, fix version, action and retest evidence. No live external audit is implied by this guide.
